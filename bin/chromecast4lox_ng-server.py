@@ -502,7 +502,7 @@ def befehlszahl(wert, vorgabe, unten, oben, name):
 
     Rueckgabe (zahl, None) oder (None, meldung). Leer heisst Vorgabe. Was
     keine endliche Zahl ist oder ausserhalb von [unten, oben] liegt, wird
-    ABGEWIESEN und gemeldet, nicht still gekappt (CLAUDE.md Abschnitt 4; bis
+    ABGEWIESEN und gemeldet, nicht still gekappt (Hausregeln Abschnitt 4; bis
     1.3.12 wurde "volume 150" still zu 100 und "-5" zu 0, Pruefung MQTT M2).
     Eine Abweisung trennt die Verbindung nicht."""
     text = "" if wert is None else str(wert).strip()

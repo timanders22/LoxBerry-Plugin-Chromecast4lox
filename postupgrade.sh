@@ -103,7 +103,7 @@ ARGV6=$6 # Full path to temporary installation folder
 # Nennt jede Datei aus $1, die in $2 fehlt oder byteweise abweicht; leer
 # heisst: alles da und gleich. Ein fehlendes $1 hat nichts, was fehlen
 # koennte. Die Wirkung wird geprueft, nicht der Rueckgabewert allein
-# (CLAUDE.md, Abschnitt 2; Bauart GardenaSmartSystem 1.2.10 preupgrade.sh).
+# (Hausregeln, Abschnitt 2; Bauart GardenaSmartSystem 1.2.10 preupgrade.sh).
 cc_abweichend() {
     [ -d "$1" ] || return 0
     ( cd "$1" && find . -type f | while IFS= read -r cc_f; do
