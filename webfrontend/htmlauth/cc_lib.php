@@ -3831,7 +3831,8 @@ function cc_befehle_einstellungen()
 function cc_auftrag_senden(array $felder)
 {
     $ordner = cc_sprechen_ordner();
-    $id = bin2hex(random_bytes(10));
+    $uhr = explode(' ', microtime());
+    $id = sprintf('%08x%05x%07x', (int) $uhr[1], min(999999, (int) ((float) $uhr[0] * 1000000)), random_int(0, 268435455));
     $auftrag = $ordner . '/' . $id . '.auftrag';
     $antwort = $ordner . '/' . $id . '.antwort';
     $js = json_encode(array('id' => $id) + $felder, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
