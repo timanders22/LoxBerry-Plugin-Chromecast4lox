@@ -6,6 +6,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * Laden nur Funktionen an und antwortet bei direktem Aufruf mit 403. Die Beschreibung dieser Linie steht in
  * cc_sicherung_beschreibung(). */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.39, Regeln/07)
 /**
  * Chromecast 4 Lox NG - gemeinsame Hilfsfunktionen
@@ -580,6 +581,7 @@ function cc_zahlfelder()
         'ruhe_max'            => array(0, 100),
         // Ansage-3: hoechstens so viele Ansagen je Stunde ueber den Endpunkt.
         'sprechen_stunde'     => array(10, 240),
+        'schaubild_takt'      => array(5, 60),
     );
 }
 
@@ -627,7 +629,7 @@ function cc_wert_pruefen($k, $w, $bisher)
         return cc_token_taugt($s) ? array($s, '') : array(null, cc_t('PRUEF.TOKEN'));
     }
     if (in_array($k, array_merge(array('enabled', 'mqtt_ein', 'udp', 'tts_fortsetzen', 'gruppen',
-                           'beschleunigung', 'sprechen_ein', 'sperre_ein'), cc_befehle_haken()), true)) {
+                           'beschleunigung', 'sprechen_ein', 'sperre_ein', 'schaubild_steuern'), cc_befehle_haken()), true)) {
         return ($s === '0' || $s === '1') ? array($s, '')
             : array(null, sprintf(cc_t('PRUEF.SCHALTER'), $name));
     }
@@ -747,6 +749,17 @@ function cc_ansage_schluessel()
 function cc_ansage_vorgaben()
 {
     return array('tts' => cc_ansage_ohne_selbst(ansage_werk_block()), 'ansage_regeln' => ansage_regeln_vorgaben(), 'ansage_haken' => array('geraet' => 0), 'meldung' => meld_vorgaben(cc_meld_haken_vorgabe(), cc_meld_haken_vorgabe()), 'ansage_token_herkunft' => array(), 'ansage_aus_datei' => 0);
+}
+
+/** Der Satz, warum ein Schluessel der Sprachansagen nicht gilt (nie ein Wert); ohne Kennung des Moduls der allgemeine Satz. */
+function cc_ansage_warum($k, $w)
+{
+    $g = '';
+    if ($k === 'tts' && is_array($w)) { ansage_wert_pruefen(ansage_sicherung_bereinigen($w), $g, cc_ansage_modi()); }
+    if ($k === 'ansage_regeln' && is_array($w)) { ansage_regeln_wert($w, $g); }
+    if ($g === '') { return cc_t('ANSAGEPLUGIN.M_FEHL'); }
+    $t = ansage_kennung_text($g, cc_ansage_k());
+    return strpos($t, $k . '.') === 0 ? $t : $k . ': ' . $t;
 }
 
 /** Wertpruefung fuer die Sprachansagen: null = nicht meine Schluessel, sonst tauglich ja/nein. */
@@ -2464,7 +2477,7 @@ function cc_sicherung_beschreibung()
         'nie_aus_datei' => array('ansage_block', 'ablage_schluessel', 'ansage_token_herkunft', 'ansage_aus_datei'),
         'pruefen' => function ($k, $w) {
             $aw = cc_ansage_wert($k, $w);
-            if ($aw !== null) { return $aw ? '' : cc_t('ANSAGEPLUGIN.M_FEHL') . ' (' . cc_e($k) . ')'; }
+            if ($aw !== null) { return $aw ? '' : cc_e(cc_ansage_warum((string) $k, $w)); }
             list(, $f) = cc_wert_pruefen($k, $w, cc_config_read());
             /* 1.3.39: kein Praefix auf einem gemeinsamen Bereich unter haus/ (Regeln/07) - auch nicht das
              * geltende, das cc_wert_pruefen() sonst durchlaesst. */
@@ -2585,7 +2598,7 @@ function cc_sprechen_schluessel()
  *  Fehlen sie, gilt der GELTENDE Wert - fuer befehle_cmd_ein 1 (cc_sicherung_lesen). */
 function cc_sicherung_spaet()
 {
-    return array_merge(cc_sprechen_schluessel(), array('sperre_ein', 'ansage_block'), cc_befehle_haken(), cc_audio_schluessel());
+    return array_merge(cc_sprechen_schluessel(), array('sperre_ein', 'ansage_block', 'schaubild_takt', 'schaubild_steuern'), cc_befehle_haken(), cc_audio_schluessel());
 }
 
 /* ==================================================================
@@ -3876,7 +3889,7 @@ function cc_auftrag_senden(array $felder)
  * andere Plugins. $geraet: Befehlsname, "alle" oder "server" (sperre). Rueckgabe array(bool ok, string grund):
  * ok heisst eingereiht (bei mindestens einem Lautsprecher), uebersprungen (GESPERRT, TEXT_NULL) oder Sperre gesetzt.
  */
-function cc_befehl_bruecke($geraet, $befehl, $wert)
+function cc_befehl_bruecke($geraet, $befehl, $wert, $quelle = 'mqtt')
 {
     $cfg = cc_config_read();
     if (cc_upgrade_laeuft()) {
@@ -3897,7 +3910,8 @@ function cc_befehl_bruecke($geraet, $befehl, $wert)
         return array(false, 'ORDNER');
     }
     list($a, $grund) = cc_auftrag_senden(array('art' => 'befehl', 'zeit' => time(), 'geraet' => (string) $geraet,
-        'befehl' => (string) $befehl, 'wert' => (string) $wert, 'quelle' => 'mqtt', 'wer' => 'befehlsbruecke'));
+        'befehl' => (string) $befehl, 'wert' => (string) $wert, 'quelle' => (string) $quelle,
+        'wer' => $quelle === 'mqtt' ? 'befehlsbruecke' : 'schaubild'));
     if ($a === null) {
         return array(false, $grund);
     }

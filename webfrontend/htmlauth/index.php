@@ -13,6 +13,9 @@
  * Loxone mit Namenstabelle, Befehlen der Befehlsbruecke und Vorlage MQTT-Befehle; Fremdbefunde C11, C16, C17.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('gefunden' => 1, 'tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 
@@ -83,7 +86,7 @@ $cc_beanstandet = array();
  * id-Werten der Bereiche weiter unten passen - sonst springt die Seite nach
  * jedem Absenden auf Einstellungen zurueck, obwohl der Reiter sichtbar ist.
  * Die Reiter sind echte Verweise, deshalb zaehlt auch ?tab= aus der Adresse. */
-$cc_tabliste = array('tab-settings', 'tab-audio', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
+$cc_tabliste = array('tab-settings', 'tab-schaubild', 'tab-audio', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
 $cc_tab = 'tab-settings';
 if (isset($_GET['tab']) && in_array('tab-' . (string) $_GET['tab'], $cc_tabliste, true)) {
     $cc_tab = 'tab-' . (string) $_GET['tab'];
@@ -141,6 +144,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $_POST['activetab'] = $cc_behalten;
         }
     }
+}
+
+/* ============ Schaubild ============ */
+$cc_sb = require __DIR__ . '/schaubild_linie.php';
+$cc_sb_felder = '<input data-role="none" type="hidden" name="fmt" value="' . cc_e($cc_fmt) . '"><input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if ($_SERVER['REQUEST_METHOD'] !== 'POST') { schaubild_abruf($cc_sb, $cc_sb_felder); }
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($cc_ao, $cc_ag) = schaubild_absenden($cc_sb, $_POST);
+    if ($cc_ao) { $cc_hinweis = cc_e($cc_ag); } else { $cc_fehler[] = cc_e($cc_ag); }
+    $cc_tab = 'tab-schaubild';
 }
 
 /* ==================================================================
@@ -711,7 +724,14 @@ if ($cc_frame) {
 /* --- Einheitliches Kachel-Raster im Reiter Test (Hausstandard) --- */
 .sm-h3 { color: #4f7d17; font-size: 1.0em; font-weight: 700; margin: 16px 0 2px; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-knopfreihe .sm-btn { flex: 0 0 auto; min-width: 250px; text-align: center;
     display: inline-flex; align-items: center; justify-content: center; line-height: 1.25; margin-top: 0; }
 .sm-legende { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0 2px; font-size: 0.86em; color: #555; }
@@ -827,6 +847,7 @@ $cc_k_gw = cc_mqtt_gateway_info(); ?>
 
 <div class="sm-tabs">
     <a class="sm-tab<?= $cc_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings" href="index.php?tab=settings"><?php echo cc_t('REITER.EINSTELLUNGEN'); ?></a>
+    <a class="sm-tab<?= $cc_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild" href="index.php?tab=schaubild"><?php echo cc_t('SCHAUBILD.REITER'); ?></a>
     <a class="sm-tab<?= $cc_tab === 'tab-audio' ? ' sm-active' : '' ?>" data-ziel="tab-audio" href="index.php?tab=audio"><?php echo cc_t('REITER.AUDIO'); ?></a>
     <a class="sm-tab<?= $cc_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt" href="index.php?tab=mqtt"><?php echo cc_t('REITER.MQTT'); ?></a>
     <a class="sm-tab<?= $cc_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone" href="index.php?tab=loxone"><?php echo cc_t('REITER.LOXONE'); ?></a>
@@ -1117,6 +1138,12 @@ $cc_stok = (string) cc_cfg($cc_cfg, 'sprechtoken', ''); ?>
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="cc_zurueck" value="1"><?= cc_t('TEXT.K_ZURUECK') ?></button>
   </form>
 </div>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $cc_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?php echo cc_t('SCHAUBILD.REITER'); ?></h2>
+<?= schaubild_reiter_html($cc_sb, $cc_sb_felder) ?>
 </div>
 
 <!-- ================= Reiter: Audio (Audio Stufe 1, 1.3.25) ================= -->
@@ -1847,6 +1874,7 @@ function ccTokenWuerfeln() {
     f.select();
 }
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($cc_frame) {
     LBWeb::lbfooter();

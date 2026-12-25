@@ -653,6 +653,9 @@ function cc_selbstpruefung()
     $cc_lz = cc_loxsperre_pruefzeile();
     cc_pruefzeile($z, $cc_lz[0], $cc_lz[1], $cc_lz[2]);
 
+    $cc_sz = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    cc_pruefzeile($z, cc_t('SCHAUBILD.PRUEFUNG'), $cc_sz[0], $cc_sz[1]);
+
     /* --- 13. Gruppe 6b / MQTT (1.3.24): Befehlsbruecke, Namen, Praefix ---------------------------------------
      * Entwurf cc 2.4, 2.7, 3.3, 3.5 und gemeinsam 2.11. */
     $cc_pb = cc_pruef_bruecke($cfg);

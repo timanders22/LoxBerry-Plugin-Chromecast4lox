@@ -23,6 +23,13 @@ auf den Seiten „Chromecast4lox“ und „Chromecast4lox Steuerung“ im
 [LoxBerry-Plugins Musterprojekt](https://github.com/timanders22/LoxBerry-Plugins-Musterprojekt),
 einer gemeinsamen Projektdatei mit allen Plugin-Seiten und Vorlagen.
 
+## Neu in 1.3.43
+
+- **Neuer Reiter *Schaubild*:** je Gerät eine Karte mit Wiedergabe, Lautstärke, Zone und Quelle, dazu die Ansagen der letzten Stunde gegen die eingestellte Grenze. Lautstärke, Quelle, Fortsetzen und Pause lassen sich dort bedienen (je nach Zahl der Geräte); das Schalten ist ab Werk aus. Ein Probelauf zeigt vorher, was gesendet würde, und das Befehlsband nennt die letzten 20 Befehle.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
+- Reiter *Test*: Ist ein Eintrag der Sprachausgabe ungültig, nennt die Prüfzeile ihn samt Grund. Bisher stand dort nur, dass die Ansage aus ist.
+
 ## Neu in 1.3.42
 
 - **Behoben – Reihenfolge der Befehle:** Warteten mehrere Befehle gleichzeitig, arbeitete der Dienst sie in zufälliger Reihenfolge ab; aus „aus“ und dann „ein“ konnte „aus“ als letzter Befehl werden. Jetzt gilt die Reihenfolge, in der sie kamen.

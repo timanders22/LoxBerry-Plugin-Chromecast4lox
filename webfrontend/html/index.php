@@ -23,6 +23,8 @@
  * Tokenpruefung, und die Konfiguration legt er nie an.
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 ini_set('display_errors', '0');
 
@@ -57,6 +59,7 @@ try {
         cc_ende_roh(500, 'CHROMECAST4LOX;OK=0;GRUND=BIBLIOTHEK_FEHLT');
     }
     require_once $cc_lib;
+    schaubild_band_http('aktion', array('geraet', 'wert', 'laut'), array('status', 'selftest', 'geraete'));
 
     /* Parameter einmal zentral: nur GET und POST, erst is_string, dann Laenge. */
     $cc_par = array();
@@ -102,7 +105,7 @@ try {
         cc_ende_roh(403, cc_zeile($K, array('OK' => 0, 'GRUND' => 'KEIN_TOKEN_EINGERICHTET')));
     }
     $cc_ist = isset($cc_par['token']) ? $cc_par['token'] : '';
-    if ($cc_ist === '' || !hash_equals($cc_soll, $cc_ist)) {
+    if ($cc_ist === '' || !schaubild_band_frei(hash_equals($cc_soll, $cc_ist))) {
         cc_ende_roh(403, cc_zeile($K, array('OK' => 0, 'GRUND' => 'TOKEN')));
     }
 
