@@ -23,6 +23,10 @@ auf den Seiten „Chromecast4lox“ und „Chromecast4lox Steuerung“ im
 [LoxBerry-Plugins Musterprojekt](https://github.com/timanders22/LoxBerry-Plugins-Musterprojekt),
 einer gemeinsamen Projektdatei mit allen Plugin-Seiten und Vorlagen.
 
+## Neu in 1.3.44
+
+- **Behoben – falsche Warnung beim Update:** Beim Update auf 1.3.43 stand im Installationsprotokoll, die Konfiguration trage „kein vollständiges Aktionstoken“, und daneben entstand eine Datei mit der Endung `.kaputt`. Grund war die Prüfsumme einer älteren Vorgabe. Die Einstellungen wurden trotzdem richtig zurückgespielt. Die Prüfsumme kommt jetzt aus dem Paket selbst.
+
 ## Neu in 1.3.43
 
 - **Neuer Reiter *Schaubild*:** je Gerät eine Karte mit Wiedergabe, Lautstärke, Zone und Quelle, dazu die Ansagen der letzten Stunde gegen die eingestellte Grenze. Lautstärke, Quelle, Fortsetzen und Pause lassen sich dort bedienen (je nach Zahl der Geräte); das Schalten ist ab Werk aus. Ein Probelauf zeigt vorher, was gesendet würde, und das Befehlsband nennt die letzten 20 Befehle.

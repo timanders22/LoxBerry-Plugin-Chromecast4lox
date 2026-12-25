@@ -232,13 +232,8 @@ netz_zurueck() {
         fi
     fi
 }
-# Eigener Fund H1 (1.3.24): die Pruefsumme der MITGELIEFERTEN config/chromecast-4lox-ng.cfg. Bis 1.3.23 stand hier
-# 72c8fbab... aus 1.3.15-1.3.21; seit 1.3.22 (sperre_ein) traegt die Datei eine andere Summe, und eine Konfiguration,
-# die nach einem Update nur noch die Vorgabe war, galt nicht als Vorgabe. Zurueck kam die Zweitschrift dann nur ueber
-# den Token-Fall unten (verloren=2): mit Warnung "kein vollstaendiges Aktionstoken" und der Vorgabe als .kaputt
-# daneben (in WSL gemessen 22.10.2026, haken_probe.sh Fall 5). Mit 1.3.24 aendert sich die Datei wieder (drei Haken,
-# udp=0). neu_aufbauen.sh prueft, dass diese Summe der Datei im Archiv entspricht.
-netz_zurueck "chromecast-4lox-ng.cfg" "67300b9b52794ceb0a13eb0bdf6d9521e6ef7014172b279855b204000593a91d"
+# Die Pruefsumme der Vorgabe kommt aus dem entpackten Paket neben diesem Skript.
+netz_zurueck "chromecast-4lox-ng.cfg" "$(sha256sum "$(dirname "$0")/config/chromecast-4lox-ng.cfg" 2>/dev/null | cut -d" " -f1)"
 
 # Fremdbefund C3 (1.3.24; Regeln/05, Regeln/06 "chmod nach jeder Wiederherstellung"): Konfiguration und
 # Zweitschrift tragen Aktions- und Sprechtoken - 0600. cp -r erhaelt die 0644 der Archivdatei, die der Installer
