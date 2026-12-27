@@ -66,6 +66,9 @@ if (cc_upgrade_laeuft()) {
     exit;
 }
 
+/* Vor jedem Lesen: verlorene Einstellungen aus der Zweitschrift zurueckholen. */
+$cc_heilung = cc_config_heilen();
+
 $cc_saved = false;
 /* Beanstandungen als LISTE (seit 1.3.13, O6). Bis 1.3.12 war $cc_error ein
  * einzelner Wert: ruhe_von und ruhe_bis ueberschrieben einander, und eine
@@ -814,6 +817,8 @@ if ($cc_frame) {
 <div class="sm-alert sm-info"><?= $cc_hinweis ?></div>
 <?php } ?>
 <?php if ($cc_fehler) { ?><div class="sm-alert sm-err"><b><?php echo cc_t('TEXT.T002'); ?></b><?php foreach ($cc_fehler as $cc_fz) { ?><br><?= $cc_fz ?><?php } ?></div><?php } ?>
+<?php if ($cc_heilung === 'geheilt') { ?><div class="sm-alert sm-warn"><?= cc_e(cc_t('TEXT.W_GEHEILT')) ?></div><?php } ?>
+<?php if ($cc_heilung === 'fehler') { ?><div class="sm-alert sm-err"><?= cc_t('TEXT.F_SCHREIBEN') ?> <span class="sm-mono"><?= cc_e($cc_p['config']) ?></span></div><?php } ?>
 <?php if (in_array($cc_konfig_zustand, array('unlesbar', 'leer', 'gekuerzt'), true)) { ?>
 <div class="sm-alert sm-warn"><b><?php echo cc_t('TEXT.T002'); ?></b>
 <?php echo cc_t('TEXT.W_KONFIG'); ?> <span class="sm-mono"><?= cc_e($cc_p['config']) ?></span></div>

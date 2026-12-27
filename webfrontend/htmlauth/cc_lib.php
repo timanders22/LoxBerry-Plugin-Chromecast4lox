@@ -8,6 +8,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
 require_once __DIR__ . '/sicherung.php';
 require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 1.3.39, Regeln/07)
+require_once __DIR__ . '/gesund.php';
 /**
  * Chromecast 4 Lox NG - gemeinsame Hilfsfunktionen
  *
@@ -361,6 +362,64 @@ function cc_config_zustand()
     return 'ok';
 }
 
+/** Traegt eine Einstellungsdatei Inhalt? [CONFIG], ein Aktionstoken und das Zeilenende am Schluss - wie cc_cfg_inhalt() in postinstall.sh. */
+function cc_cfg_inhalt($datei)
+{
+    $roh = $datei !== '' && is_file($datei) ? @file_get_contents($datei) : false;
+    return is_string($roh) && strpos($roh, "\0") === false && substr($roh, -1) === "\n"
+        && preg_match('/^\[CONFIG\]/m', $roh) === 1
+        && preg_match('/^[ \t]*aktionstoken[ \t]*=[ \t]*["\']?[^\s"\']/m', $roh) === 1;
+}
+
+/** Was der Konfiguration fehlt: 'fehlt', 'leer' (keine Angabe weicht von der Vorgabe ab, kein Token), 'kaputt'; '' = nichts, oder keine Leserechte. */
+function cc_config_verlust()
+{
+    $datei = cc_paths()['config'];
+    clearstatcache(true, $datei);
+    if (!is_file($datei)) { return 'fehlt'; }
+    $roh = @file_get_contents($datei);
+    if ($roh === false) { return ''; }
+    if (strpos($roh, "\0") !== false) { return 'kaputt'; }
+    $angaben = array_filter(cc_zeilen($roh), function ($z) {
+        $z = trim($z);
+        return $z !== '' && strpos(';#[', $z[0]) === false;
+    });
+    if (!$angaben) { return 'leer'; }
+    if (cc_config_zustand() === 'gekuerzt') { return 'kaputt'; }
+    $v = cc_defaults();
+    foreach (cc_config_roh() as $k => $w) {
+        if (!isset($v[$k]) || $v[$k] !== $w) { return ''; }
+    }
+    return 'leer';
+}
+
+/** Sind die Einstellungen verloren, waehrend die Zweitschrift sie noch traegt? Dann schreibt cc_config_write() nichts darueber. */
+function cc_config_verloren()
+{
+    return cc_config_verlust() !== '' && cc_cfg_inhalt(cc_zweitschrift_pfad());
+}
+
+/**
+ * Verlorene Einstellungen aus der Zweitschrift zurueckholen, Byte fuer Byte; ein beschaedigter Stand bleibt als .kaputt
+ * liegen. Nur beim Oeffnen der Seite, vor allem anderen. Rueckgabe: '' (nichts zu tun), 'geheilt', 'fehler'.
+ */
+function cc_config_heilen()
+{
+    if (!cc_config_verloren()) { return ''; }
+    $datei = cc_paths()['config'];
+    $zweit = cc_zweitschrift_pfad();
+    $lage = cc_config_verlust();
+    $inhalt = @file_get_contents($zweit);
+    if (!is_dir(dirname($datei))) { @mkdir(dirname($datei), 0775, true); }
+    $ok = is_string($inhalt)
+        && ($lage !== 'kaputt' || cc_datei_schreiben($datei . '.kaputt', (string) @file_get_contents($datei), 0600))
+        && cc_datei_schreiben($datei, $inhalt, 0600);
+    cc_protokollzeile('Konfiguration ' . basename($datei) . ' (' . $lage . ') ' . ($ok
+        ? 'aus der Zweitschrift ' . basename($zweit) . ' zurueckgeholt' . ($lage === 'kaputt' ? '; der beschaedigte Stand liegt als .kaputt daneben.' : '.')
+        : 'liess sich nicht aus der Zweitschrift ' . basename($zweit) . ' zurueckholen - Platz und Rechte pruefen.'));
+    return $ok ? 'geheilt' : 'fehler';
+}
+
 /**
  * Ein Argument fuer die Schale anfuehren, Byte fuer Byte: fuer Themen, Werte und Texte, nicht fuer Pfade.
  * Bis 1.3.26 stand hier escapeshellarg(). Es verwirft unter PHP 7.4 jedes Byte, das im LC_CTYPE kein gueltiges Zeichen ist; Apache startet mit LANG=C, eine
@@ -397,7 +456,7 @@ function cc_config_write($cfg)
     // geschrieben. cc_config_read() liefert in diesem Fall die reine
     // Werkseinstellung - sie hier zurueckzuschreiben hiesse, die
     // Einstellungen des Anwenders durch Vorgabewerte zu ersetzen.
-    if (in_array(cc_config_zustand(), array('unlesbar', 'gekuerzt'), true)) {
+    if (in_array(cc_config_zustand(), array('unlesbar', 'gekuerzt'), true) || cc_config_verloren()) {
         return false;
     }
     // Und nicht ohne Vorgabeliste: cc_defaults() bestimmt, WELCHE
@@ -429,7 +488,11 @@ function cc_config_write($cfg)
         // Jeder Wert kodiert (C3), nicht mehr jeder Umbruch zu ";".
         $txt .= $k . '=' . cc_wert_kodieren($v) . "\n";
     }
-    return cc_datei_schreiben($file, $txt, 0600);
+    if (!cc_datei_schreiben($file, $txt, 0600)) { return false; }
+    if (cc_zweitschrift_pfad() !== '' && cc_cfg_inhalt($file) && !cc_zweitschrift_ziehen()) {
+        cc_protokollzeile('Die Zweitschrift ' . basename(cc_zweitschrift_pfad()) . ' liess sich nicht erneuern - Platz und Rechte pruefen.');
+    }
+    return true;
 }
 
 /**
@@ -1137,7 +1200,15 @@ function cc_ansage_senden($jetzt = null)
 /** Eine Protokollzeile der Sprachansagen. */
 function cc_ansage_zeile($t)
 {
+    cc_protokollzeile($t);
+}
+
+/** Eine Zeile der Oberflaeche im Protokoll des Dienstes. */
+function cc_protokollzeile($t)
+{
+    $p = cc_paths();
     $f = cc_log_file();
+    if ($f === '') { $f = $p['logdir'] . '/' . $p['plugin'] . '.log'; }
     if ($f !== '' && is_dir(dirname($f))) { @file_put_contents($f, date('Y-m-d H:i:s') . ' Oberflaeche: ' . $t . "\n", FILE_APPEND | LOCK_EX); }
 }
 
@@ -1666,11 +1737,11 @@ function cc_mqtt_gateway_info()
     if (!is_array($d) || !isset($d['Mqtt']) || !is_array($d['Mqtt'])) {
         return $wert;
     }
-    $auto = isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : '';
+    $auto = isset($d['Mqtt']['Gatewayautostart']) ? $d['Mqtt']['Gatewayautostart'] : null;
     $wert = array(
         // Wortlaut der Autostart-Warnung: siehe REGELN_2,
         // "Gateway-Autostart: ein Schluessel, ein Wortlaut".
-        'autostart' => in_array((string) $auto, array('1', 'true'), true),
+        'autostart' => gesund_autostart($auto),
         'fassung'   => isset($d['Mqtt']['Gatewayversion'])
             ? (int) $d['Mqtt']['Gatewayversion'] : 0,
     );
@@ -2569,7 +2640,7 @@ function cc_sicherung_ansage_einbetten(array $neu)
 /**
  * 1.3.33: Die Zweitschrift neben dem Konfigordner (Name wie in preupgrade.sh und postinstall.sh:
  * config/plugins/<ordner>.backup.<datei>). Nach dem Zurueckspielen zieht sie mit (Regeln/05); geschrieben wird nur,
- * wenn die Konfiguration ein Aktionstoken traegt (Bauart cc_cfg_inhalt() in postinstall.sh). '' = keine Anlage.
+ * wenn die Konfiguration ein Aktionstoken traegt (cc_cfg_inhalt()). '' = keine Anlage.
  */
 function cc_zweitschrift_pfad()
 {
@@ -2580,11 +2651,8 @@ function cc_zweitschrift_pfad()
 function cc_zweitschrift_ziehen()
 {
     $z = cc_zweitschrift_pfad();
-    $roh = @file_get_contents(cc_paths()['config']);
-    if ($z === '' || !is_string($roh) || !preg_match('/^\s*aktionstoken\s*=\s*["\']?[^\s"\']/m', $roh)) {
-        return false;
-    }
-    return cc_datei_schreiben($z, $roh, 0600);
+    $datei = cc_paths()['config'];
+    return $z !== '' && cc_cfg_inhalt($datei) && cc_datei_schreiben($z, (string) @file_get_contents($datei), 0600);
 }
 
 /** Ansage-3: die Schluessel der Sprachausgabe (in Sicherungen bis 1.3.15 nicht dabei). */
@@ -2685,6 +2753,9 @@ function cc_sprechen_adresse()
 {
     return 'http://127.0.0.1:' . cc_webport() . '/plugins/' . cc_paths()['plugin'] . '/index.php';
 }
+
+/** Healthcheck: so lange darf das Lebenszeichen ausbleiben. Ein Durchgang wartet je stummem Geraet 8 s. */
+define('CC_STILLSTAND_S', 300);
 
 /**
  * Arbeitet der Dienst? Am Herzschlag in zustand.json gemessen, nicht an einer
@@ -3624,74 +3695,16 @@ function cc_mqtt_hakenliste($cfg = null)
 
 /* ---------------- Gateway V2: Selbsttest der Haken (Nachtwelle N7, 1.3.25) ---------------- */
 
-/**
- * Die Abos des MQTT-Gateways V2 aus config/system/subscriptions.json (Subscriptions[].Id je Thema, Noncached):
- * array(Thema => Noncached ja/nein), null = nicht lesbar. Form wie MGiSmart 1.1.28 mg_v2_abos() und Govee 0.9.30
- * gv_mqtt_v2_haken_lage(); die Datei liest cc_v2_haken_lage().
- */
+/** Die angehakten Themen des MQTT-Gateways V2 (gesund.php): Thema => Noncached, null = nicht lesbar. */
 function cc_v2_abos($daten)
 {
-    if (!is_array($daten)) {
-        return null;
-    }
-    $liste = array();
-    foreach (array('Subscriptions', 'subscriptions') as $s) {
-        if (isset($daten[$s]) && is_array($daten[$s])) {
-            $liste = $daten[$s];
-            break;
-        }
-    }
-    $abo = array();
-    foreach ($liste as $e) {
-        if (!is_array($e)) {
-            continue;
-        }
-        $id = '';
-        foreach (array('Id', 'id', 'Topic', 'topic') as $k) {
-            if (isset($e[$k]) && is_string($e[$k])) {
-                $id = $e[$k];
-                break;
-            }
-        }
-        if ($id === '') {
-            continue;
-        }
-        $nc = false;
-        foreach (array('Noncached', 'noncached') as $k) {
-            if (isset($e[$k])) {
-                $nc = ($e[$k] === true || in_array(strtolower(trim((string) $e[$k])), array('1', 'true', 'yes', 'on'), true));
-            }
-        }
-        $abo[$id] = $nc;
-    }
-    return $abo;
+    return gesund_abos($daten);
 }
 
-/**
- * Soll gegen Ist, rein (liest nichts): array(1|0, fehlt[], noncached_fehlt[], noncached_zu_viel[], angehakt, soll).
- * Soll je Zeile array('thema' => volles Thema, 'name' => Gateway-Name, 'noncached' => bool). Noncached wird in
- * beide Richtungen verglichen: fehlt es, reicht das Gateway einen gleichen Wert nicht weiter (nach einem Neustart
- * des Miniservers bleibt der Eingang dann leer); steht es zu viel, geht jeder Wert erneut an den Miniserver.
- */
+/** Soll gegen Ist (gesund.php): array(1|0, fehlt, noncached_fehlt, noncached_zu_viel, angehakt, soll). */
 function cc_v2_haken_abgleich(array $soll, array $abo)
 {
-    $fehlt = array();
-    $nc_fehlt = array();
-    $nc_zuviel = array();
-    $da = 0;
-    foreach ($soll as $e) {
-        if (!array_key_exists($e['thema'], $abo)) {
-            $fehlt[] = $e['name'];
-            continue;
-        }
-        $da++;
-        if ($e['noncached'] && !$abo[$e['thema']]) {
-            $nc_fehlt[] = $e['name'];
-        } elseif (!$e['noncached'] && $abo[$e['thema']]) {
-            $nc_zuviel[] = $e['name'];
-        }
-    }
-    return array(($fehlt || $nc_fehlt || $nc_zuviel) ? 0 : 1, $fehlt, $nc_fehlt, $nc_zuviel, $da, count($soll));
+    return gesund_haken_abgleich($soll, $abo);
 }
 
 /**
@@ -3751,6 +3764,54 @@ function cc_v2_haken_lage($cfg = null)
         $txt .= ' ' . sprintf(cc_t('TEST.V2_NC_ZUVIEL'), implode(', ', $nc_zuviel));
     }
     return array($ok, $txt);
+}
+
+/** Die Fakten fuer den Healthcheck (gesund.php), nur aus Dateien und /proc. */
+function cc_gesund_lage()
+{
+    $cfg = cc_config_read();
+    $namen = cc_geraete($cfg);
+    $lage = cc_config_zustand();
+    $kaputt = $lage !== 'ok' && $lage !== 'fehlt';
+    $b = array(gesund_b_konfig($kaputt));
+    $an = cc_cfg($cfg, 'enabled', '1') === '1';
+    $laeuft = (bool) cc_dienst_pids();
+    $gut = '';
+    if (!$namen && !$kaputt) {
+        $b[] = gesund_b_einrichten(cc_t('TEXT.T008'));
+    } elseif ($namen) {
+        $b[] = gesund_b_dienst($an, $laeuft);
+        $fehlt = array();
+        if ((string) cc_cfg($cfg, 'sprechen_ein', '0') === '1' && (string) cc_cfg($cfg, 'sprechtoken', '') === '') {
+            $fehlt[] = cc_t('SPRECHEN.L_TOKEN');
+        }
+        if (cc_cfg($cfg, 'tts_modus', 'chromecast') === 'musicserver' && trim((string) cc_cfg($cfg, 'tts_ip', '')) === '') {
+            $fehlt[] = cc_t('TTS.L_IP');
+        }
+        $b[] = gesund_b_fehlt($fehlt);
+    }
+    if ($namen && $laeuft) {
+        list(, $alter, $zu) = cc_dienst_herz($cfg);
+        $start = gesund_dateialter(cc_pid_datei());
+        $grenze = max(CC_STILLSTAND_S, 3 * (int) cc_cfg($cfg, 'intervall', '10'));
+        $b[] = gesund_b_alter('LEBEN', $alter, $grenze, null, $start);
+        $frisch = $alter >= 0 && $alter <= $grenze;
+        if ($frisch && ($start < 0 || $start > $grenze)) {
+            $stumm = array();
+            foreach (isset($zu['geraete_stand']) && is_array($zu['geraete_stand']) ? $zu['geraete_stand'] : array() as $e) {
+                if (is_array($e) && isset($e['name']) && empty($e['online'])) { $stumm[] = (string) $e['name']; }
+            }
+            $b[] = gesund_b_stumm($stumm);
+            if (cc_cfg($cfg, 'mqtt_ein', '1') === '1' && isset($zu['mqtt_verbunden']) && !$zu['mqtt_verbunden']) {
+                $b[] = array(4, cc_t('GESUND.BROKER'));
+            }
+        }
+        $gut = gesund_gut('LEBEN', $alter, $frisch && isset($zu['geraete_erreichbar'])
+            ? sprintf(cc_t('GESUND.OK'), (int) $zu['geraete_erreichbar'], count($namen)) : '');
+    }
+    $mqtt = cc_cfg($cfg, 'mqtt_ein', '1') === '1';
+    return array('bereit' => $namen && $an && !$kaputt, 'befunde' => $b, 'gut' => $gut, 'mqtt' => $mqtt ? 'broker' : '',
+        'haken' => $mqtt ? cc_v2_haken_soll($cfg) : null);
 }
 
 /** Die Abo-Zeile fuer Gateway V1 (E12): <praefix>/#. */

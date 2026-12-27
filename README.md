@@ -23,6 +23,14 @@ auf den Seiten „Chromecast4lox“ und „Chromecast4lox Steuerung“ im
 [LoxBerry-Plugins Musterprojekt](https://github.com/timanders22/LoxBerry-Plugins-Musterprojekt),
 einer gemeinsamen Projektdatei mit allen Plugin-Seiten und Vorlagen.
 
+## Neu in 1.3.45
+
+- **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: ob der Dienst läuft und sich meldet (Fehler nach fünf Minuten Stille), ob die Einstellungen lesbar sind, ob alle eingetragenen Geräte antworten, ob die Verbindung zum MQTT-Broker steht, ob eine Angabe für die Sprachausgabe fehlt und ob die Haken im MQTT-Gateway V2 gesetzt sind. Zu sehen ist das in LoxBerry unter *Healthcheck*.
+- **Verlorene Einstellungen kommen zurück:** Fehlt die Einstellungsdatei oder ist sie nach einem Stromausfall leer oder beschädigt, holt das Öffnen der Seite sie unverändert aus der Zweitschrift zurück und sagt es. Bisher blieb die Seite bei den Vorgaben oder legte ein neues Aktionstoken an. Die Zweitschrift wird jetzt bei jedem Speichern erneuert, vorher nur bei einer Aktualisierung.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
+
 ## Neu in 1.3.44
 
 - **Behoben – falsche Warnung beim Update:** Beim Update auf 1.3.43 stand im Installationsprotokoll, die Konfiguration trage „kein vollständiges Aktionstoken“, und daneben entstand eine Datei mit der Endung `.kaputt`. Grund war die Prüfsumme einer älteren Vorgabe. Die Einstellungen wurden trotzdem richtig zurückgespielt. Die Prüfsumme kommt jetzt aus dem Paket selbst.

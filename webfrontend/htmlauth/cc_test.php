@@ -346,6 +346,7 @@ function cc_selbstpruefung()
         'unlesbar' => array(false, cc_t('TEST.A_KONFIG_UNLESBAR')),
     );
     $s = isset($saetze[$zustand]) ? $saetze[$zustand] : array(false, $zustand);
+    if (isset($GLOBALS['cc_heilung']) && $GLOBALS['cc_heilung'] === 'geheilt') { $s = array(false, cc_t('TEXT.W_GEHEILT')); }
     cc_pruefzeile($z, cc_t('TEST.F_KONFIG'), $s[0], $s[1]);
 
     /* --- 3b. Ist die Konfiguration VOLLSTAENDIG? --------------------

@@ -300,7 +300,7 @@ def konfiguration_gekuerzt(roh):
     gemessen 30.09.2026, ulimit -f 1, Code-Befund 9)."""
     if roh is None:
         return False
-    if not roh.endswith("\n"):
+    if "\0" in roh or not roh.endswith("\n"):
         return True
     return re.search(r"^\s*\[CONFIG\]\s*$", roh, re.M) is None
 
@@ -330,6 +330,10 @@ def konfiguration_vervollstaendigen(werte, vorhanden, roh=None):
         log.error("Konfiguration %s ist gekuerzt (Abschnitt [CONFIG] oder das "
                   "Zeilenende am Schluss fehlt) - sie wird NICHT mit Vorgaben "
                   "vervollstaendigt. Es fehlen: %s", CONFIG_FILE, ", ".join(fehlen))
+        return fehlen
+    if not vorhanden:
+        log.error("Konfiguration %s traegt keine einzige Angabe - es wird nichts "
+                  "hineingeschrieben. Abhilfe: die Seite des Plugins oeffnen.", CONFIG_FILE)
         return fehlen
     zeilen = ["; Chromecast 4 Lox NG",
               "; Wird von der Plugin-Oberflaeche geschrieben.", "", "[CONFIG]"]
