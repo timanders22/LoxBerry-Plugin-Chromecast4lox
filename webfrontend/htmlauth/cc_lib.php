@@ -922,7 +922,7 @@ function cc_ansage_anlaesse()
 function cc_ansage_anlass_an($a, $cfg = null)
 {
     if ($cfg === null) { $cfg = cc_ansage_cfg(); }
-    return cc_ansage_anlass_sprache($a, $cfg) || meld_anlass_an(cc_meld_block($cfg), (string) $a);
+    return meld_anlass_an(cc_meld_block($cfg), (string) $a) || (cc_ansage_anlass_sprache($a, $cfg) && ansage_hoerbar(cc_tts($cfg), cc_ansage_regeln($cfg), cc_ansage_k()));
 }
 
 /** Ist der Haken dieses Anlasses fuer die ANSAGE gesetzt? (bis 1.3.39 hiess das cc_ansage_anlass_an()) */
@@ -1054,19 +1054,12 @@ function cc_ansage_warte($fn)
 {
     $d = cc_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $f = $d . '/ansage_warte.json';
-    $h = @fopen($f, 'c+');
-    if ($h === false) { return null; }
-    if (!flock($h, LOCK_EX)) { fclose($h); return null; }
+    $h = meld_auf($d . '/ansage_warte.json');
+    if ($h === null) { return null; }
     $alt = json_decode((string) stream_get_contents($h), true);
     list($neu, $erg) = call_user_func($fn, is_array($alt) ? $alt : array());
-    rewind($h);
-    ftruncate($h, 0);
-    fwrite($h, (string) json_encode($neu));
-    fflush($h);
-    flock($h, LOCK_UN);
+    meld_fuellen($h, $neu);
     fclose($h);
-    @chmod($f, 0600);
     return $erg;
 }
 
@@ -1162,11 +1155,11 @@ function cc_ansage_direkt($text, array $e = array(), $tts = null)
  * Der Sender: eigene Sperre, nimmt die Warteliste und spricht nach den Regeln. "aus" und "kein Ziel eingerichtet" hinterlassen keine Zeile;
  * ein gescheitertes Ziel genau eine je Aenderung (ab Werk EIN darf kein Protokoll vollaufen). Text und Token stehen nie im Protokoll.
  */
-function cc_ansage_senden($jetzt = null)
+function cc_ansage_senden($jetzt = null, $noch = 20)
 {
     $d = cc_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $fh = @fopen($d . '/ansage_senden.lock', 'c');
+    $fh = @fopen(meld_ort($d . '/ansage_senden.lock'), 'c');
     if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) { return 'laeuft'; }
     $erg = 'nichts';
     $l = cc_ansage_warte(function ($alt) { return array(array(), $alt); });
@@ -1175,6 +1168,7 @@ function cc_ansage_senden($jetzt = null)
     foreach (is_array($l) ? $l : array() as $e) {
         if (is_array($e) && isset($e['zeit']) && $jetzt - (int) $e['zeit'] <= CC_ANSAGE_HOECHSTALTER) { $frisch[] = $e; }
     }
+    $frisch = meld_ueberholt($frisch);
     if ($frisch) {
         $conf = cc_ansage_cfg();
         cc_ansage_token_pflegen($conf);
@@ -1188,12 +1182,14 @@ function cc_ansage_senden($jetzt = null)
             $lage = $a['r']['stand'] === 1 ? 'gesprochen' : ansage_kurz($a['r']);
             if ($a['r']['stand'] === 1 || (string) @file_get_contents($merk) !== $lage) { cc_ansage_zeile('Ansage: ' . ansage_regel_kurz($a)); }
             @file_put_contents($merk, $lage);
-        } elseif ($a['regel'] !== 'AUS' && $a['regel'] !== 'KEIN_ZIEL') {
+        } elseif (!in_array($a['regel'], array('AUS', 'KEIN_ZIEL', 'KEIN_TEXT'), true)) {     // KEIN_TEXT: alles war nur fuer SignalBot
             cc_ansage_zeile('Ansage entfaellt: ' . ansage_regel_kurz($a));
         }
     }
     flock($fh, LOCK_UN);
     fclose($fh);
+    // was waehrend des Sendens dazukam, traf auf die Sperre
+    if ($noch > 0 && cc_ansage_warte(function ($alt) { return array($alt, count($alt)); })) { cc_ansage_senden($jetzt, $noch - 1); }
     return $erg;
 }
 
@@ -1212,16 +1208,44 @@ function cc_protokollzeile($t)
     if ($f !== '' && is_dir(dirname($f))) { @file_put_contents($f, date('Y-m-d H:i:s') . ' Oberflaeche: ' . $t . "\n", FILE_APPEND | LOCK_EX); }
 }
 
-/** Aus bin/cc_ansage.php: weg oder wieder. Der Name steht nur im Satz, nie im Protokoll. "wieder" spricht nur nach einem gesprochenen "weg". */
-function cc_ansage_geraet($anlass, $name)
+/** Aus bin/cc_ansage.php: weg, haelt (weiter weg) oder wieder. Der Name steht nur im Satz, nie im Protokoll. "wieder" spricht nur nach einem gesprochenen "weg".
+ *  "offen" reicht nur nach, was keinen Broker fand. $seit: der erste Versuch, auf den die Antwort ausblieb. */
+function cc_ansage_geraet($anlass, $name, $seit = 0)
 {
-    if (!cc_ansage_anlass_an('geraet')) { return 'aus'; }
-    $name = trim((string) preg_replace('/[^\p{L}\p{N} .,:!?\-]/u', ' ', (string) $name));
-    $s = substr(md5($name), 0, 8);
-    $e = array('schluessel' => $anlass . '|' . $s, 'text' => sprintf(cc_t($anlass === 'weg' ? 'ANSAGEPLUGIN.SATZ_WEG' : 'ANSAGEPLUGIN.SATZ_WIEDER'), $name));
-    if ($anlass !== 'weg') { $e['nur_nach'] = 'weg|' . $s; }
+    if ($anlass === 'offen') { cc_meld_nachholen('', 0, time()); return 'nichts'; }
+    list($name, $s) = cc_ansage_name($name);
+    $an = cc_ansage_anlass_an('geraet');
+    $schon = $an && $anlass !== 'haelt' ? meld_seither(($anlass === 'wieder' ? 'wieder|' : 'weg|') . $s, $seit, cc_paths()['datadir']) : '';
+    if ($schon === 'ma') { return 'schon'; }
+    $weg = cc_meld_nachholen('weg|' . $s, !$an || $anlass === 'wieder' ? 0 : ($anlass === 'weg' ? 2 : 1), $seit > 0 ? $seit : time());
+    if (!$an) { return 'aus'; }
+    if ($anlass === 'haelt' && $weg === '') { return 'nichts'; }
+    $e = array('schluessel' => ($anlass === 'wieder' ? 'wieder|' : 'weg|') . $s, 'anlass' => 'geraet', 'text' => sprintf(cc_t($anlass === 'wieder' ? 'ANSAGEPLUGIN.SATZ_WIEDER' : 'ANSAGEPLUGIN.SATZ_WEG'), $name));
+    if ($anlass === 'wieder') { $e['nur_nach'] = 'weg|' . $s; }
+    if ($weg !== '') { $e['weg'] = $weg; }
+    if ($schon !== '') { $e['weg'] = $schon === 'a' ? 'm' : 'a'; }
     cc_ansage_token_pflegen();
     return cc_ansage_legen(array($e));
+}
+
+/** Der Name, wie er im Satz steht, und seine Kennung im Schluessel. */
+function cc_ansage_name($name)
+{
+    $name = trim((string) preg_replace('/[^\p{L}\p{N} .,:!?\-]/u', ' ', (string) $name));
+    return array($name, substr(md5($name), 0, 8));
+}
+
+/** Dienst bewusst angehalten: Was gemeldet ist, faellt still zurueck; haelt es nach dem Start an, kommt es nach der ueblichen Frist neu. */
+function cc_ansage_vergessen()
+{
+    $d = cc_paths()['datadir'];
+    $weg = json_decode(meld_merker_lesen($d . '/ansage_weg.json'), true);
+    if (!is_array($weg) || !$weg) { return; }
+    $da = json_decode(meld_merker_lesen($d . '/ansage_da.json'), true);
+    foreach ($weg as $n) { cc_meld_nachholen('weg|' . cc_ansage_name($n)[1], 0, time()); }
+    $da = array_values(array_unique(array_merge(is_array($da) ? $da : array(), $weg)));
+    meld_merker_schreiben($d . '/ansage_da.json', (string) json_encode($da, JSON_UNESCAPED_UNICODE), 0600);
+    meld_merker_schreiben($d . '/ansage_weg.json', '', 0600);
 }
 
 function cc_sicherung_bauen()
@@ -2046,6 +2070,7 @@ function cc_dienst($aktion)
             $meldungen[] = cc_t('DIENST.LIEF_NICHT');
         }
         @unlink($datei);
+        if ($aktion === 'stop') { cc_ansage_vergessen(); }
     }
     if (in_array($aktion, array('start', 'restart'), true)) {
         if (!is_file($skript)) {
@@ -5158,6 +5183,19 @@ function cc_meld_bean($cfg = null)
 function cc_meld_k()
 {
     return cc_ansage_k();
+}
+
+/** Fiel eine Stoerung in die Sperre und haelt sie an: die Wege, auf denen sie jetzt noch einmal zu legen ist (meld_nachholen()). */
+function cc_meld_nachholen($s, $stand, $jetzt)
+{
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = cc_paths()['datadir'];
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($d) {
+        $c = cc_ansage_cfg();
+        $a = 'geraet';
+        return array('block' => cc_meld_block($c), 'm' => cc_meld_block($c)['sperre_min'], 'a' => cc_ansage_regeln($c)['sperre_min'], 'ordner' => $d,
+            'anlass' => $a, 'ansage' => cc_ansage_anlass_sprache($a, $c) && ansage_hoerbar(cc_tts($c), cc_ansage_regeln($c), cc_ansage_k()));
+    });
 }
 
 /** Fuer die Ansage nur Eintraege, deren Ansage-Haken gesetzt ist; ein Eintrag ohne bekannten Anlass bleibt wie bisher. */

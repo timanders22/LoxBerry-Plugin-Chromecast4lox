@@ -23,6 +23,15 @@ auf den Seiten „Chromecast4lox“ und „Chromecast4lox Steuerung“ im
 [LoxBerry-Plugins Musterprojekt](https://github.com/timanders22/LoxBerry-Plugins-Musterprojekt),
 einer gemeinsamen Projektdatei mit allen Plugin-Seiten und Vorlagen.
 
+## Neu in 1.3.46
+
+- **Behoben – Nachricht über einen stummen Lautsprecher:** „Der Lautsprecher … antwortet nicht mehr“ und „ist wieder da“ gingen nie an SignalBot, auch wenn der Haken dafür gesetzt war. War nur dieser Haken gesetzt, wurde der Satz stattdessen angesagt, obwohl die Ansage abgewählt war. Jetzt gilt jeder der beiden Haken für seinen eigenen Weg.
+- **Behoben – „ist wieder da“ nach einem Neustart:** Kam ein als stumm gemeldeter Lautsprecher erst nach einem Neustart oder einer Aktualisierung zurück, blieb die Entwarnung aus. Der Dienst merkt sich die gemeldeten Lautsprecher jetzt dauerhaft.
+- **Behoben – Ausfall kurz vor einem Neustart:** Fiel ein Lautsprecher aus und startete der Dienst neu, bevor die 30 Minuten bis zur Meldung um waren, wurde der Ausfall nie gemeldet. Jetzt kommt die Meldung, sobald der Lautsprecher nach dem Neustart weitere 30 Minuten nicht antwortet. Ein Lautsprecher, der noch nie erreichbar war, wird weiterhin nicht gemeldet.
+- **Behoben – Ansageziel kommt später dazu:** Fehlte beim Ausfall eines Lautsprechers das Ziel der Ansage, etwa weil das gewählte Sprachplugin noch nicht installiert oder eingerichtet war, blieb die Meldung auch danach aus. Jetzt kommt sie spätestens anderthalb Stunden, nachdem das Ziel dazugekommen ist, wenn der Lautsprecher dann noch fehlt.
+- **Ansagen und SignalBot:** Hat sich eine Störung schon erledigt, bevor die Meldung hinausgeht, wird sie nicht mehr gesendet. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Ist der MQTT-Broker gerade nicht erreichbar, wird die Entwarnung über SignalBot nachgereicht, sobald er wieder da ist; bisher ging sie verloren. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Wer die Ansage ausschaltet, während eine Meldung noch auf das Ende der Sperre wartet, bekommt sie über SignalBot, sofern das eingeschaltet ist.
+- **Healthcheck bei voller oder gesperrter Speicherkarte:** Lassen sich Daten- oder Konfigurationsordner des Plugins nicht beschreiben, nennt der Healthcheck das jetzt als Warnung.
+
 ## Neu in 1.3.45
 
 - **Neu – Zustand im Healthcheck des LoxBerry:** Das Plugin meldet dem LoxBerry selbst, ob es arbeitet. Geprüft wird: ob der Dienst läuft und sich meldet (Fehler nach fünf Minuten Stille), ob die Einstellungen lesbar sind, ob alle eingetragenen Geräte antworten, ob die Verbindung zum MQTT-Broker steht, ob eine Angabe für die Sprachausgabe fehlt und ob die Haken im MQTT-Gateway V2 gesetzt sind. Zu sehen ist das in LoxBerry unter *Healthcheck*.

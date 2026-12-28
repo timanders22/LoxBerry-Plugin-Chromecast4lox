@@ -1692,14 +1692,17 @@ def lautstaerke_grenze(cfg, jetzt=None):
 # MQTT
 # ---------------------------------------------------------------------------
 
-def _haus_bereiche():
-    """1.3.39 (Entscheidung des Hausherrn 23.11.2026 "Nur gemeinsame Bereiche", Regeln/07): das gemeinsame
-    Modul haus_bereiche.py neben dem Dienst, beim ersten Aufruf geladen."""
+def _nebenan(modul):
+    """Ein gemeinsames Modul neben dem Dienst, beim ersten Aufruf geladen."""
     hier = os.path.dirname(os.path.abspath(__file__))
     if hier not in sys.path:
         sys.path.insert(0, hier)
-    import haus_bereiche  # noqa: E402
-    return haus_bereiche
+    return __import__(modul)
+
+
+def _haus_bereiche():
+    """1.3.39 (Entscheidung des Hausherrn 23.11.2026 "Nur gemeinsame Bereiche", Regeln/07)."""
+    return _nebenan("haus_bereiche")
 
 
 def praefix_haus_melden(praefix):
@@ -2632,6 +2635,55 @@ class Netzsuche:
         self.laeuft = False
 
 
+WEG_SCHLOSS = threading.Lock()
+
+
+def ansage_gemerkt(art, name, setzen=None):
+    """Lautsprecher, die als "antwortet nicht mehr" gemeldet sind (art "weg"), und solche, die schon da waren und nicht
+    gemeldet sind (art "da"): data/ansage_<art>.json - sonst gingen mit einem Neustart Entwarnung und Meldung verloren.
+    setzen None: nur lesen. Rueckgabe: steht der Name danach darin?"""
+    if not DATA_DIR:
+        return False
+    pfad = os.path.join(DATA_DIR, "ansage_%s.json" % art)
+    merker = _nebenan("meld_merker")
+    with WEG_SCHLOSS:
+        try:
+            d = json.loads(merker.merker_lesen(pfad))
+        except ValueError:
+            d = None
+        namen = [str(n) for n in d] if isinstance(d, list) else []
+        if setzen is None or setzen == (name in namen):
+            return name in namen
+        namen = namen + [name] if setzen else [n for n in namen if n != name]
+        if merker.merker_schreiben(pfad, json.dumps(namen, ensure_ascii=False), 0o600) != "daten":
+            log.warning("Merker %s nicht schreibbar", pfad)
+        return setzen
+
+
+def ansage_offen(anfang=""):
+    """Wartet eine Meldung auf das Ende der Sperre oder auf den Broker? anfang "e": eine Entwarnung."""
+    return any(str(w).startswith(anfang) for w in _nebenan("meld_merker").merker_wartet(DATA_DIR).values())
+
+
+def ansage_bruecke(anlass, name, seit=0):
+    """bin/cc_ansage.php rufen. Rueckgabe: ihre Zeile, None ohne Antwort. seit: der erste Versuch, auf den die Antwort ausblieb."""
+    bruecke = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_ansage.php")
+    try:
+        return subprocess.run(["php", bruecke, anlass, name, PLUGIN_NAME, str(int(seit))], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=15, check=False).stdout
+    except (OSError, subprocess.SubprocessError) as fehler:
+        log.warning("Ansage: Bruecke nicht erreichbar (%s).", type(fehler).__name__)
+        return None
+
+
+def ansage_einstellung():
+    """Die gespeicherten Einstellungen von Ansage und SignalBot, unzerlegt - nur zum Vergleichen."""
+    try:
+        with open(CONFIG_FILE, "r", encoding="utf-8") as fh:
+            return [z for z in fh if z.lstrip().lower().startswith("ansage_block")]
+    except (OSError, ValueError):
+        return None
+
+
 class Geraet:
     """Ein konfigurierter Chromecast samt zuletzt gemeldetem Zustand."""
 
@@ -3309,31 +3361,59 @@ class Geraet:
 
     def _ansage_lage(self, online):
         """Seit 1.3.27: ein Lautsprecher, der schon da war und seit 30 Minuten nicht antwortet, und seine Rueckkehr, ueber bin/cc_ansage.php (nie ueber dieses Plugin selbst).
-        Nur die Flanke spricht. Die Bruecke laeuft im Nebenfaden: Dieses Schloss wartet auf nichts."""
+        Nur die Flanke spricht; fiel sie in die Sperre, fragt "haelt" jede Minute nach, ob sie jetzt hinausdarf.
+        Ist kein Weg an (Kennung AUS), gilt der Lautsprecher nicht als gemeldet, und die 30 Minuten zaehlen ab der naechsten
+        Aenderung der Einstellungen, spaetestens nach einer Stunde: Das Ziel im Nachbarplugin kann dazukommen.
+        Die Bruecke laeuft im Nebenfaden: Dieses Schloss wartet auf nichts. Bleibt ihre Antwort aus, kommt der Auftrag nach einer Minute
+        noch einmal, danach in wachsenden Abstaenden bis zu einer Viertelstunde ("noch": Anlass, erster und letzter Versuch)."""
         jetzt = time.monotonic()
         stand = getattr(self, "_ansage_stand", None)
         if stand is None:
-            stand = self._ansage_stand = {"war_da": False, "seit": None, "gesagt": False}
+            stand = self._ansage_stand = {"war_da": ansage_gemerkt("da", str(self.name)), "seit": None, "frage": jetzt,
+                                          "gesagt": ansage_gemerkt("weg", str(self.name)), "aus": False, "einstellung": None}
         anlass = None
         if online:
             if stand["gesagt"]:
                 anlass = "wieder"
-            stand.update({"war_da": True, "seit": None, "gesagt": False})
+            elif not stand["war_da"]:
+                ansage_gemerkt("da", str(self.name), True)
+            stand.update({"war_da": True, "seit": None, "gesagt": False, "aus": False})
+        elif stand["gesagt"] or stand["aus"]:
+            if jetzt - stand["frage"] >= 60:
+                stand["frage"] = jetzt
+                geaendert = ansage_einstellung() != stand["einstellung"]
+                if stand["gesagt"]:
+                    anlass = "haelt" if geaendert or ansage_offen() else None
+                elif geaendert or jetzt - stand["seit"] >= 3600:
+                    stand.update({"aus": False, "seit": jetzt})
         elif stand["war_da"]:
             if stand["seit"] is None:
                 stand["seit"] = jetzt
-            if not stand["gesagt"] and jetzt - stand["seit"] >= 1800:
+            if jetzt - stand["seit"] >= 1800:
                 stand["gesagt"] = True
                 anlass = "weg"
-        if anlass is None:
+        noch, seit, wand = stand.get("noch"), 0, int(time.time())
+        if anlass in (None, "haelt") and noch and abs(wand - noch[2]) >= min(900, max(60, noch[2] - noch[1])):
+            anlass, seit = noch[0], noch[1]
+            noch[2] = wand
+        elif anlass is None:
             return
-        bruecke = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cc_ansage.php")
+        elif anlass != "haelt":
+            noch = stand["noch"] = [anlass, wand, wand]
+        ansage_gemerkt("weg", str(self.name), anlass != "wieder")
+        ansage_gemerkt("da", str(self.name), anlass == "wieder")
+        stand["einstellung"] = ansage_einstellung()
 
         def laufen():
-            try:
-                subprocess.run(["php", bruecke, anlass, str(self.name), PLUGIN_NAME], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15, check=False)
-            except (OSError, subprocess.SubprocessError) as fehler:
-                log.warning("Ansage: Bruecke nicht erreichbar (%s).", type(fehler).__name__)
+            antwort = ansage_bruecke(anlass, str(self.name), seit)
+            if antwort is None or b"ANSAGE;" not in antwort:
+                return
+            if anlass != "haelt" and stand.get("noch") is noch:
+                stand["noch"] = None
+            if b"KENNUNG=AUS" in antwort and stand["gesagt"]:
+                stand.update({"gesagt": False, "aus": True})
+                ansage_gemerkt("weg", str(self.name), False)
+                ansage_gemerkt("da", str(self.name), True)
 
         threading.Thread(target=laufen, name="cc-ansage", daemon=True).start()
 
@@ -4842,6 +4922,16 @@ class Dienst:
         self.zonen_merker = self.zonen_merker_lesen() if DATA_DIR else {}
         # Nachfassung 3 (O1): zuletzt gemeldete Mitglieder je Gruppe, bis die Gruppe selbst antwortet.
         self.mitglieder_gemerkt = self.mitglieder_merker_lesen() if DATA_DIR else {}
+        self.nachgereicht = 0.0
+
+    def entwarnung_nachreichen(self):
+        """Eine Entwarnung, die keinen Broker fand, geht auch dann noch hinaus, wenn kein Lautsprecher mehr fehlt."""
+        jetzt = time.monotonic()
+        if jetzt - self.nachgereicht < 60:
+            return
+        self.nachgereicht = jetzt
+        if ansage_offen("e"):
+            threading.Thread(target=ansage_bruecke, args=("offen", "-"), name="cc-ansage", daemon=True).start()
 
     def _mtime(self):
         try:
@@ -5095,6 +5185,8 @@ class Dienst:
                 weg.beenden()      # C9 (1.3.24): Arbeitsfaden anhalten, eingereihte Auftraege verfallen
                 weg.trennen()
                 del self.geraete[alt]
+                ansage_gemerkt("weg", alt, False)
+                ansage_gemerkt("da", alt, False)
                 self.geraet_abraeumen(weg, namen)
         erlaubt = str(self.cfg.get("gruppen", "1")).strip() != "0"
         schnell = str(self.cfg.get("beschleunigung", "0")).strip() == "1"
@@ -5794,6 +5886,7 @@ class Dienst:
             # sich sonst nichts geaendert hat.
             self.zonen_merken()     # Audio Stufe 1 (E1)
             self.mitglieder_merken()     # Nachfassung 3 (O1)
+            self.entwarnung_nachreichen()
 
             self.herzschlag(sum(1 for g in self.geraete.values() if g.verbunden()))
 
